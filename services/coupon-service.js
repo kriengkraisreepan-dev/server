@@ -269,6 +269,19 @@ class CouponService {
     return { coupon, couponCode, member, channel: wanted, rule: this.ruleSnapshot(coupon) };
   }
 
+  // The shared-code coupons a member could pick from a list right now — the open-table dialog's
+  // dropdown. Each candidate is put through #validate itself rather than a parallel filter, so the
+  // list can never offer a coupon that the reserve on "เปิดโต๊ะ" would then refuse. Single-use
+  // vouchers (UNIQUE) are left out: there is no one code to offer, the customer brings theirs.
+  available({ memberId, channel = "TABLE" } = {}) {
+    const member = memberId ? this.memberById(memberId) : null;
+    if (!member || member.status !== "ACTIVE") return [];
+    return this.repository.coupons()
+      .filter(coupon => coupon.codeMode !== "UNIQUE" && coupon.code)
+      .flatMap(coupon => { try { const result = this.validate({ code: coupon.code, memberId, channel }); return [{ id: result.coupon.id, name: result.coupon.name, code: result.coupon.code, endsAt: result.coupon.endsAt || null, rule: result.rule }]; } catch { return []; } })
+      .sort((a, b) => a.name.localeCompare(b.name, "th"));
+  }
+
   // Frozen onto the redemption so a receipt reprinted months later still shows what was actually
   // given, the same reason rewardPolicySnapshot and pricingSnapshot exist.
   ruleSnapshot(coupon) { return { name: coupon.name, discountType: coupon.discountType, discountValue: coupon.discountValue, maxDiscountSatang: coupon.maxDiscountSatang, scope: coupon.scope, minSpendSatang: coupon.minSpendSatang, channels: [...(coupon.channels || [])] }; }

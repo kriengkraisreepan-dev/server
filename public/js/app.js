@@ -1385,10 +1385,26 @@ const startDialogCoupon11=startDialog;startDialog=function(id){
   startDialogCoupon11(id);
   const confirmButton=$("#confirmStart");
   if(!confirmButton)return;
-  confirmButton.insertAdjacentHTML("beforebegin",`<label>คูปองส่วนลด (ไม่บังคับ)</label><input id="tableCouponCode" placeholder="กรอกโค้ดคูปอง" autocomplete="off" disabled><div class="actions"><button type="button" class="outline" id="tableCouponCheck" disabled>ตรวจสอบคูปอง</button></div><p class="muted" id="tableCouponNote">เลือกสมาชิกก่อนจึงจะใช้คูปองได้ — คูปองใช้ได้เฉพาะสมาชิกเท่านั้น</p>`);
-  const codeInput=$("#tableCouponCode"),checkButton=$("#tableCouponCheck"),note=$("#tableCouponNote");
+  confirmButton.insertAdjacentHTML("beforebegin",`<label>คูปองส่วนลด (ไม่บังคับ)</label><select id="tableCouponPick" disabled><option value="">— เลือกคูปองที่ใช้ได้ —</option></select><input id="tableCouponCode" placeholder="หรือกรอกโค้ดคูปอง" autocomplete="off" disabled><div class="actions"><button type="button" class="outline" id="tableCouponCheck" disabled>ตรวจสอบคูปอง</button></div><p class="muted" id="tableCouponNote">เลือกสมาชิกก่อนจึงจะใช้คูปองได้ — คูปองใช้ได้เฉพาะสมาชิกเท่านั้น</p>`);
+  const codeInput=$("#tableCouponCode"),checkButton=$("#tableCouponCheck"),note=$("#tableCouponNote"),pick=$("#tableCouponPick");
   const memberId=()=>$("#tableMemberId").value||"";
-  const syncEnabled=()=>{const has=Boolean(memberId());codeInput.disabled=!has;checkButton.disabled=!has;if(has&&note.textContent.startsWith("เลือกสมาชิกก่อน"))note.textContent="กรอกโค้ดแล้วกด \"ตรวจสอบคูปอง\" เพื่อดูส่วนลดก่อนเปิดโต๊ะ";};
+  // The dropdown holds only what this member can use right now (the server runs each coupon through
+  // the same validate the reserve does). Re-fetched only when the chosen member actually changes.
+  let listedFor=null;
+  const loadAvailable=async()=>{
+    const member=memberId();if(member===listedFor)return;listedFor=member;
+    pick.innerHTML='<option value="">— เลือกคูปองที่ใช้ได้ —</option>';pick.disabled=true;
+    if(!member)return;
+    try{
+      const items=(await api(`/api/coupons/available?memberId=${encodeURIComponent(member)}&channel=TABLE`)).items||[];
+      if(memberId()!==member)return;
+      pick.innerHTML=(items.length?'<option value="">— เลือกคูปองที่ใช้ได้ —</option>':'<option value="">ไม่มีคูปองที่สมาชิกนี้ใช้ได้ตอนนี้</option>')+items.map(item=>`<option value="${escapeHtml(item.code)}">${escapeHtml(item.name)} — ${escapeHtml(couponRuleInWords(item.rule))}</option>`).join("");
+      pick.disabled=!items.length;
+    }catch(error){pick.innerHTML='<option value="">โหลดรายการคูปองไม่ได้ — กรอกโค้ดแทน</option>';}
+  };
+  pick.onchange=()=>{codeInput.value=pick.value;if(pick.value)checkButton.click();else{note.style.color="";note.textContent="กรอกโค้ดแล้วกด \"ตรวจสอบคูปอง\" เพื่อดูส่วนลดก่อนเปิดโต๊ะ";}};
+  codeInput.addEventListener("input",()=>{if(pick.value&&codeInput.value.trim()!==pick.value)pick.value="";});
+  const syncEnabled=()=>{const has=Boolean(memberId());codeInput.disabled=!has;checkButton.disabled=!has;loadAvailable();if(has&&note.textContent.startsWith("เลือกสมาชิกก่อน"))note.textContent="กรอกโค้ดแล้วกด \"ตรวจสอบคูปอง\" เพื่อดูส่วนลดก่อนเปิดโต๊ะ";};
   // Delegated, so it runs after the member-search dialog's own click handler has set the hidden
   // field — rather than duplicating that search here just to hook into it.
   $("#tableMemberResults").addEventListener("click",()=>setTimeout(syncEnabled,0));

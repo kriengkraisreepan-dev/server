@@ -610,6 +610,9 @@ app.patch("/api/coupons/:id/status", requirePermission(PERMISSIONS.COUPON_MANAGE
 app.post("/api/coupons/:id/codes", requirePermission(PERMISSIONS.COUPON_MANAGE), (req, res) => { try { const codes = couponService.generateCodes(req.params.id, req.body?.count, actorId(req)); res.status(201).json({ codes, coupon: couponView(couponService.get(req.params.id)) }); } catch (error) { couponError(res, error); } });
 app.get("/api/coupons/:id/codes", requirePermission(PERMISSIONS.COUPON_VIEW), (req, res) => { try { couponService.get(req.params.id); res.json({ items: couponRepository.codesForCoupon(req.params.id) }); } catch (error) { couponError(res, error); } });
 app.get("/api/coupons/:id/redemptions", requirePermission(PERMISSIONS.COUPON_VIEW), (req, res) => { try { couponService.get(req.params.id); res.json({ items: couponService.redemptions(req.params.id, req.query), summary: couponService.usageSummary(req.params.id) }); } catch (error) { couponError(res, error); } });
+// The open-table dialog's coupon dropdown. Gated on opening a table rather than COUPON_VIEW, so a
+// cashier or staff member can pick from it without being able to browse the coupon admin screen.
+app.get("/api/coupons/available", requirePermission(PERMISSIONS.TABLE_OPEN), (req, res) => { try { res.json({ items: couponService.available({ memberId: req.query.memberId, channel: req.query.channel || "TABLE" }) }); } catch (error) { couponError(res, error); } });
 app.post("/api/coupons/validate", (req, res) => {
   try {
     const result = couponService.validate({ code: req.body?.code, memberId: req.body?.memberId, channel: req.body?.channel });
