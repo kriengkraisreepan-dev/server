@@ -2293,4 +2293,47 @@ const renderBeforeProductsElevation=render;render=function(...args){
 };
 setInterval(()=>{if(productsElevatedUntil&&!productsElevated()){productsElevatedUntil=0;productsElevatedFor=null;if(page==="products"){closeModal();render();notify("ไม่มีการแก้ไขสินค้าเกิน 10 นาที — ล็อกหน้าจัดการสินค้าแล้ว กรุณายืนยันรหัสผ่านอีกครั้ง",true);}}},15000);
 
+// ---- เช็กสต็อก: a count sheet for the 58mm receipt printer ------------------------------------
+// The last thing on ภาพรวม. Prints every active, stock-tracked product grouped by category, with the
+// system's quantity and an empty box to write the counted number in, so the person counting can
+// walk the shelves with the slip and the differences can be keyed in afterwards via "ปรับสต็อก".
+// Same page setup as the receipt (58mm roll, ~48mm printable) so it goes to the same printer.
+async function loadStockCheckProducts(){
+  const all=[];
+  for(let page=1;page<=50;page+=1){
+    const result=await api(`/api/products?status=ACTIVE&pageSize=1000&page=${page}`);
+    all.push(...(result.items||[]));
+    if(page>=(result.pagination?.totalPages||1))break;
+  }
+  return all.filter(product=>product.trackStock);
+}
+function stockCheckSheetHtml(products,{shopName="",printedAt=new Date()}={}){
+  const byCategory=new Map();
+  for(const product of products){const key=product.categoryName||"อื่น ๆ";if(!byCategory.has(key))byCategory.set(key,[]);byCategory.get(key).push(product);}
+  const groups=[...byCategory.entries()].sort(([a],[b])=>a.localeCompare(b,"th"));
+  const qty=n=>Number(n||0).toLocaleString("th-TH");
+  const rows=groups.map(([category,items])=>`<tr class="cat"><td colspan="3">${escapeHtml(category)} (${items.length})</td></tr>`
+    +items.sort((a,b)=>String(a.name).localeCompare(String(b.name),"th")).map(product=>`<tr><td class="name">${escapeHtml(product.name)}</td><td class="num">${qty(product.stockQuantity)}</td><td class="count"><span class="box"></span></td></tr>`).join("")).join("");
+  const stamp=printedAt.toLocaleString("th-TH",{dateStyle:"short",timeStyle:"short"});
+  return `<!doctype html><meta charset="utf-8"><title>ใบเช็กสต็อก</title><style>@page{size:58mm auto;margin:0}*{box-sizing:border-box}body{width:48mm;margin:0;padding:2mm 1.5mm;font:12px Arial;color:#000}.center{text-align:center}.line{border-top:1px dashed #000;margin:6px 0}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:3px 0;vertical-align:middle}th{font-size:10px;border-bottom:1px solid #000}.name{width:57%;overflow-wrap:anywhere;padding-right:2px}.num{width:22%;text-align:right;padding-right:3px}.count{width:21%;text-align:center}th{white-space:nowrap}th.num{text-align:right;padding-right:0}th.count{text-align:center}.box{display:inline-block;width:8mm;height:4.5mm;border:1px solid #000;vertical-align:middle}tr.cat td{font-weight:bold;padding-top:6px;border-bottom:1px dotted #000}tbody tr{break-inside:avoid}.sign{margin-top:10px;font-size:11px}.sign div{margin-top:10px}</style>`
+    +`<div class="center"><b>${escapeHtml(shopName)}</b><br><b>ใบเช็กสต็อก</b><br><small>พิมพ์ ${escapeHtml(stamp)}</small></div><div class="line"></div>`
+    +(products.length?`<table><thead><tr><th class="name" style="text-align:left">รายการ</th><th class="num">คงเหลือ</th><th class="count">นับ</th></tr></thead><tbody>${rows}</tbody></table>`:`<p class="center">ไม่มีสินค้าที่ติดตามสต็อก</p>`)
+    +`<div class="line"></div><div>รวม ${products.length} รายการ</div><div class="sign"><div>ผู้นับ ......................................</div><div>วันที่ ......................................</div></div>`;
+}
+async function printStockCheck(){
+  const button=$("#stockCheckPrint");if(button)button.disabled=true;
+  // Open the window inside the click, before the await, or the popup blocker treats it as unsolicited.
+  const popup=window.open("","stockcheck","width=420,height=700");
+  if(!popup){if(button)button.disabled=false;return notify("เบราว์เซอร์บล็อกหน้าต่างพิมพ์ กรุณาอนุญาตป๊อปอัป",true);}
+  popup.document.write('<meta charset="utf-8"><p style="font:12px Arial">กำลังโหลดรายการสินค้า…</p>');
+  try{
+    const products=await loadStockCheckProducts();
+    popup.document.open();popup.document.write(stockCheckSheetHtml(products,{shopName:state.settings?.shopName||""}));popup.document.close();
+    setTimeout(()=>{popup.focus();popup.print();},0);
+  }catch(error){popup.close();notify(error.message,true);}
+  finally{if(button)button.disabled=false;}
+}
+const dashboardStockCheck=dashboard;dashboard=function(){return dashboardStockCheck()+`<div class="card" style="margin-top:18px"><div class="section-head"><div><h3>เช็กสต็อก</h3><p class="muted">พิมพ์รายการสินค้าในคลังพร้อมจำนวนคงเหลือ และช่องว่างไว้เขียนจำนวนที่นับได้ (เครื่องพิมพ์ 58mm)</p></div><button id="stockCheckPrint">เช็กสต็อก</button></div></div>`;};
+const bindStockCheck=bind;bind=function(){bindStockCheck();const button=$("#stockCheckPrint");if(button)button.onclick=printStockCheck;};
+
 nav();
