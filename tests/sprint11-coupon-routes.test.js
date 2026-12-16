@@ -46,6 +46,13 @@ async function body(response){assert.match(response.headers.get("content-type")|
   assert.strictEqual(response.status,201);
   const member=(await body(response)).member;
 
+  // The open-table dropdown: the member's usable shared coupons, nothing for a non-member.
+  response=await fetch(`${base}/api/coupons/available?memberId=${encodeURIComponent(member.id)}&channel=TABLE`,{headers});
+  assert.strictEqual(response.status,200);
+  assert.deepStrictEqual((await body(response)).items.map(item=>item.code),[coupon.code]);
+  response=await fetch(`${base}/api/coupons/available?channel=TABLE`,{headers});
+  assert.deepStrictEqual((await body(response)).items,[],"no member, no coupons");
+
   // Typed with a dash and in lower case, the way it comes off a paper voucher.
   response=await post("/api/coupons/validate",{code:coupon.code.toLowerCase().replace(/^(....)/,"$1-"),memberId:member.id,channel:"WALK_IN",baseSatang:12000});
   assert.strictEqual(response.status,200);

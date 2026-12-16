@@ -383,3 +383,32 @@ test("every step of a coupon's life is audited", () => {
   assert.equal(audits.at(-1).actor, "manager");
   assert.equal(audits.at(-1).details.reason, "BILL_VOIDED");
 });
+
+// ---- open-table dropdown -------------------------------------------------------------------
+
+test("available lists only the shared coupons this member could use at the table right now", () => {
+  const { service, addMember, at } = makeRig({ now: "2026-08-21T03:00:00.000Z" });
+  addMember("m1");
+  const usable = service.create({ ...drinksCoupon, name: "ใช้ได้", code: "OKAY2026" }, "owner");
+  service.setStatus(service.create({ ...drinksCoupon, name: "พักไว้", code: "PAUSED26" }, "owner").id, "PAUSED", "owner");
+  service.create({ ...drinksCoupon, name: "ยังไม่เริ่ม", code: "LATER026", startsAt: "2026-09-01" }, "owner");
+  service.create({ ...drinksCoupon, name: "หมดอายุ", code: "OLDONE26", startsAt: "2026-08-01", endsAt: "2026-08-20" }, "owner");
+  service.create({ ...drinksCoupon, name: "หน้าร้านเท่านั้น", code: "WALKIN26", channels: ["WALK_IN"] }, "owner");
+  service.create({ ...drinksCoupon, name: "ใบต่อใบ", codeMode: "UNIQUE" }, "owner");
+  const once = service.create({ ...drinksCoupon, name: "ครั้งเดียวต่อคน", code: "ONCE2026", perMemberLimit: 1 }, "owner");
+  service.reserve({ code: once.code, memberId: "m1", channel: "TABLE", tableSessionId: "s-old" }, "cashier");
+  at("2026-08-21T04:00:00.000Z");
+
+  const list = service.available({ memberId: "m1", channel: "TABLE" });
+  assert.deepEqual(list.map(entry => entry.code), [usable.code]);
+  assert.equal(list[0].name, "ใช้ได้");
+  assert.equal(list[0].rule.discountValue, 5000, "carries the rule so the dialog can say what it gives");
+});
+
+test("available is empty without an active member — coupons are members-only", () => {
+  const { service, addMember } = makeRig();
+  service.create({ ...drinksCoupon, code: "OKAY2026" }, "owner");
+  addMember("gone", "INACTIVE");
+  assert.deepEqual(service.available({ memberId: "", channel: "TABLE" }), []);
+  assert.deepEqual(service.available({ memberId: "gone", channel: "TABLE" }), []);
+});
